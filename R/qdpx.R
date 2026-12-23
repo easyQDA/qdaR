@@ -196,14 +196,37 @@ CODEBOOK_COLUMNS <- c(
   })
 }
 
+.qdpx_collect_selections <- function(src, sels, kind, text, codes, users) {
+  if (length(sels) == 0L) return(list())
+  unlist(
+    lapply(sels, function(sel) {
+      .qdpx_selection_rows(src, sel, kind, text, codes, users)
+    }),
+    recursive = FALSE
+  )
+}
+
 .qdpx_source_rows <- function(src, tag, root, codes, users) {
-  text <- if (tag == "TextSource") .qdpx_plain_text(src, root) else NULL
-  rows <- list()
-  for (sel in xml2::xml_find_all(src, "./q:PlainTextSelection", NS_QDPX)) {
-    rows <- c(rows, .qdpx_selection_rows(src, sel, "text", text, codes, users))
+  text_sels <- xml2::xml_find_all(src, "./q:PlainTextSelection", NS_QDPX)
+  text <- if (tag == "TextSource" && length(text_sels) > 0L) {
+    .qdpx_plain_text(src, root)
+  } else {
+    NULL
   }
-  for (sel in xml2::xml_find_all(src, "./q:PDFSelection", NS_QDPX)) {
-    rows <- c(rows, .qdpx_selection_rows(src, sel, "pdf", NULL, codes, users))
+  pdf_sels <- xml2::xml_find_all(src, "./q:PDFSelection", NS_QDPX)
+  rows <- c(
+    .qdpx_collect_selections(src, text_sels, "text", text, codes, users),
+    .qdpx_collect_selections(src, pdf_sels, "pdf", NULL, codes, users)
+  )
+  if (tag == "PDFSource") {
+    for (repr in xml2::xml_find_all(src, "./q:Representation", NS_QDPX)) {
+      repr_sels <- xml2::xml_find_all(repr, "./q:PlainTextSelection", NS_QDPX)
+      if (length(repr_sels) == 0L) next
+      repr_text <- .qdpx_plain_text(repr, root)
+      rows <- c(rows, .qdpx_collect_selections(
+        src, repr_sels, "text", repr_text, codes, users
+      ))
+    }
   }
   rows
 }

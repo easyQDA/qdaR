@@ -114,6 +114,81 @@ test_that("the limitations name the missing pieces", {
   }
 })
 
+test_that("a PDF source reads PlainTextSelection codings inside Representation", {
+  skip_if_no_xml2()
+  dir <- tempfile("qdpx-repr-")
+  dir.create(file.path(dir, "sources"), recursive = TRUE)
+  qdpx <- tempfile(fileext = ".qdpx")
+  on.exit({
+    unlink(dir, recursive = TRUE)
+    unlink(qdpx)
+  }, add = TRUE)
+
+  writeLines("The quick brown fox jumps over the lazy dog.",
+             file.path(dir, "sources", "doc.txt"))
+
+  u <- "00000000-0000-4000-8000-000000000001"
+  writeLines(sprintf('<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="urn:QDA-XML:project:1.0" name="repr-test">
+  <Users><User guid="%1$s" name="coder1"/></Users>
+  <CodeBook><Codes>
+    <Code guid="00000000-0000-4000-8000-000000000010" name="topic" isCodable="true"/>
+  </Codes></CodeBook>
+  <Sources>
+    <PDFSource guid="00000000-0000-4000-8000-000000000100" name="doc" path="internal://doc.pdf">
+      <Representation guid="00000000-0000-4000-8000-000000000101" plainTextPath="internal://doc.txt">
+        <PlainTextSelection guid="00000000-0000-4000-8000-000000000102" startPosition="4" endPosition="19" creatingUser="%1$s">
+          <Coding guid="00000000-0000-4000-8000-000000000103" creatingUser="%1$s" creationDateTime="2026-01-01T10:00:00Z">
+            <CodeRef targetGUID="00000000-0000-4000-8000-000000000010"/>
+          </Coding>
+        </PlainTextSelection>
+        <PlainTextSelection guid="00000000-0000-4000-8000-000000000106" startPosition="20" endPosition="25" creatingUser="%1$s"/>
+      </Representation>
+      <PDFSelection guid="00000000-0000-4000-8000-000000000104" page="0" firstX="10" firstY="10" secondX="100" secondY="100" creatingUser="%1$s">
+        <Coding guid="00000000-0000-4000-8000-000000000105" creatingUser="%1$s" creationDateTime="2026-01-01T10:00:00Z">
+          <CodeRef targetGUID="00000000-0000-4000-8000-000000000010"/>
+        </Coding>
+      </PDFSelection>
+    </PDFSource>
+    <PDFSource guid="00000000-0000-4000-8000-000000000200" name="inline-doc" path="internal://inline.pdf">
+      <Representation guid="00000000-0000-4000-8000-000000000201">
+        <PlainTextContent>Alpha beta gamma.</PlainTextContent>
+        <PlainTextSelection guid="00000000-0000-4000-8000-000000000202" startPosition="6" endPosition="10" creatingUser="%1$s">
+          <Coding guid="00000000-0000-4000-8000-000000000203" creatingUser="%1$s" creationDateTime="2026-01-01T10:05:00Z">
+            <CodeRef targetGUID="00000000-0000-4000-8000-000000000010"/>
+          </Coding>
+        </PlainTextSelection>
+      </Representation>
+    </PDFSource>
+  </Sources>
+</Project>', u), file.path(dir, "project.qde"))
+
+  old <- setwd(dir)
+  tryCatch(
+    utils::zip(qdpx, c("project.qde", "sources/doc.txt"), flags = "-q"),
+    finally = setwd(old)
+  )
+
+  p <- qda_read_qdpx(qdpx, warn = FALSE)
+  expect_equal(nrow(p$fragments), 3L)
+  expect_setequal(p$fragments$positionKind, c("text", "pdf"))
+
+  doc_txt <- p$fragments[p$fragments$title == "doc" &
+                           p$fragments$positionKind == "text", ]
+  expect_equal(nrow(doc_txt), 1L)
+  expect_equal(doc_txt$itemKey, "00000000-0000-4000-8000-000000000100")
+  expect_equal(doc_txt$positionStart, 4)
+  expect_equal(doc_txt$positionEnd, 19)
+  expect_equal(doc_txt$text, "quick brown fox")
+
+  inline_txt <- p$fragments[p$fragments$title == "inline-doc", ]
+  expect_equal(nrow(inline_txt), 1L)
+  expect_equal(inline_txt$text, "beta")
+
+  expect_equal(nrow(p$uncoded), 1L)
+  expect_equal(p$uncoded$text, "jumps")
+})
+
 test_that("a zip without project.qde is refused", {
   skip_if_no_xml2()
   bad <- file.path(tempdir(), "not-a-project.qdpx")
